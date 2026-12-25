@@ -1,0 +1,78 @@
+package require tcltest
+package require tpersist
+package require tink
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+source [file join $root library keys.tcl]
+set ns ::ttrek::web::api_provider::keys
+set db [::tpersist::db_connect -dialect sqlite -database :memory: -autobegin false]
+set mac [::tink::register_keyset [::tink::mac::create_keyset HMAC_SHA256]]
+
+test metrics-1 {private aggregate records only, separated by project, route and target} -body {
+    foreach {outcome n} {committed 2 committed 1 failed 3 denied 1 discarded 4} {
+        ${ns}::record $db p plan downloads $outcome $n
+    }
+    foreach args {{q plan downloads} {p metadata downloads} {p plan other}} {
+        ${ns}::record $db {*}$args committed 9
+    }
+    list [${ns}::outcomes $db p plan downloads] \
+        [catch {${ns}::record $db p plan downloads untrusted 1}] \
+        [${ns}::listing $db p live plan] [${ns}::exists $db ttrek_api_keys]
+} -result {{committed 3 discarded 4 denied 1 failed 3} 1 {} 0}
+
+test keys-1 {correct scope, expiry, usage and secret separation} -body {
+    set token [${ns}::change $db $mac p live export owner issue {} 5]
+    set header "Bearer $token"
+    set checks {}
+    foreach scope {{p live export} {q live export} {p preview export} {p live report}} {
+        lappend checks [${ns}::verify $db $mac {*}$scope $header]
+    }
+    foreach auth [list {} "Basic $token" "$header,$header" "$header " [string map {ttk_ bad_} $header]] {
+        lappend checks [${ns}::verify $db $mac p live export $auth]
+    }
+    set bogus [string replace $header end end [expr {[string index $header end] eq "0" ? 1 : 0}]]
+    lappend checks [${ns}::verify $db $mac p live export $bogus]
+    set row [lindex [${ns}::listing $db p live export] 0]
+    set stored [::tpersist::_raw $db {SELECT * FROM ttrek_api_keys}]
+    ::tpersist::_raw $db {UPDATE ttrek_api_keys SET expires=1}
+    list $checks [dict exists $row verifier] [expr {[dict get $row last_used] > 0}] \
+        [string first $token $stored] [${ns}::verify $db $mac p live export $header]
+} -result {{200 401 401 403 401 401 401 401 401 401} 0 1 -1 401}
+
+test keys-2 {rotation and revocation are immediate, scoped and auditable} -body {
+    set token [${ns}::change $db $mac p preview list owner issue {} 30]
+    set id [dict get [lindex [${ns}::listing $db p preview list] 0] key_id]
+    set wrong [catch {${ns}::change $db $mac p live list owner revoke $id {}}]
+    set next [${ns}::change $db $mac p preview list owner rotate $id 30]
+    set statuses [lmap k [list $token $next] {${ns}::verify $db $mac p preview list "Bearer $k"}]
+    set nextId [string range $next 4 27]
+    ${ns}::change $db $mac p preview list owner revoke $nextId {}
+    set audit [::tpersist::_raw $db {
+        SELECT COUNT(*) AS n FROM ttrek_api_keys WHERE revoked_by='owner' AND verifier='' AND issued_by='owner'
+    }]
+    list $wrong $statuses [${ns}::verify $db $mac p preview list "Bearer $next"] [dict get [lindex $audit 0] n]
+} -result {1 {401 200} 401 2}
+
+test keys-3 {limits use per-key buckets and authenticate expiry and route} -body {
+    set token [${ns}::change $db $mac p live files owner issue {} 1]
+    set id [string range $token 4 27]
+    set old [set ${ns}::perMinute]
+    set ${ns}::perMinute 1
+    try {
+        # Use a fixed test clock across two attempts, even on a minute boundary.
+        proc ${ns}::clock {unit} {return 100}
+        set statuses [lmap n {1 2} {${ns}::verify $db $mac p live files "Bearer $token"}]
+        ::tpersist::_raw $db {UPDATE ttrek_api_keys SET route='reports' WHERE key_id=:id} [dict create id $id]
+        lappend statuses [${ns}::verify $db $mac p live reports "Bearer $token"]
+        ::tpersist::_raw $db {UPDATE ttrek_api_keys SET route='files', expires=expires+1 WHERE key_id=:id} [dict create id $id]
+        lappend statuses [${ns}::verify $db $mac p live files "Bearer $token"]
+        set statuses
+    } finally {
+        rename ${ns}::clock {}
+        set ${ns}::perMinute $old
+    }
+} -result {200 429 401 401}
+
+::tink::unregister_keyset $mac
+::tpersist::db_disconnect $db
+::tcltest::cleanupTests

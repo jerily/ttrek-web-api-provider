@@ -1,0 +1,91 @@
+/* Public theme tokens inherit from the generated page or a surrounding panel. */
+.ttrek-api {
+  --_accent: var(--ttrek-api-accent, light-dark(#2453af, #a5c4ff));
+  --_surface: var(--ttrek-api-surface, light-dark(#fff, #17212d));
+  --_ink: var(--ttrek-api-text, light-dark(#192839, #edf2fa));
+  --_muted: var(--ttrek-api-muted, light-dark(#516277, #afc1d5));
+  --_line: var(--ttrek-api-border, light-dark(#dce3eb, #37495c));
+  --_radius: var(--ttrek-api-radius, .875rem);
+  --_mono: var(--ttrek-api-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  color: var(--_ink);
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ttrek-api-operations, .ttrek-api-requests {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ttrek-api-gap, .9rem);
+  margin-block: 1rem;
+}
+.ttrek-api-spec, .ttrek-api-keys {
+  justify-self: start;
+  color: var(--_accent);
+  font-size: .9rem;
+  font-weight: 600;
+  text-underline-offset: .2em;
+}
+.ttrek-api-operation, .ttrek-api-try {
+  border: 1px solid var(--_line);
+  border-radius: var(--_radius);
+  background: var(--_surface);
+  color: var(--_ink);
+  padding: clamp(1rem, 3vw, 1.4rem);
+}
+.ttrek-api-endpoint, .ttrek-api-try {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+.ttrek-api-method {
+  flex: none;
+  white-space: nowrap;
+  color: var(--ttrek-api-post, var(--_accent));
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  padding: .3em .65em;
+  border-radius: .4rem;
+  font: 700 .77rem/1.45 var(--_mono);
+  letter-spacing: .04em;
+}
+.ttrek-api [data-method="GET"] .ttrek-api-method {
+  color: var(--ttrek-api-get, light-dark(#00705a, #70ddbc));
+}
+.ttrek-api .ttrek-api-path {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: 600 .925rem/1.5 var(--_mono);
+  white-space: normal;
+}
+.ttrek-api-summary { margin: 1rem 0 0; color: inherit; font-size: 1.1rem; line-height: 1.35; }
+.ttrek-api-description, .ttrek-api-notice { margin: .4rem 0 0; color: var(--_muted); font-size: .925rem; }
+.ttrek-api-parameters { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.ttrek-api-parameters code { font: 600 .85rem var(--_mono); color: inherit; }
+.ttrek-api-parameters span { color: var(--_muted); font-size: .82rem; }
+.ttrek-api-label {
+  margin: 1.1rem 0 .4rem;
+  color: var(--_muted);
+  font-size: .73rem;
+  font-weight: 650;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.ttrek-api-code {
+  margin: 0;
+  padding: .85rem 1rem;
+  border-radius: calc(var(--_radius) * .65);
+  background: var(--ttrek-api-code-bg, light-dark(#f2f5fa, #0d1621));
+  color: var(--ttrek-api-code-text, var(--_ink));
+  font: .85rem/1.65 var(--_mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ttrek-api-code code { font: inherit; white-space: inherit; color: inherit; padding: 0; background: none; }
+.ttrek-api-try { padding: .9rem 1rem; text-decoration: none; }
+.ttrek-api-action { margin-inline-start: auto; font-size: .875rem; font-weight: 650; color: var(--_accent); white-space: nowrap; }
+.ttrek-api-try:hover { border-color: var(--_accent); background: color-mix(in srgb, var(--_accent) 4%, var(--_surface)); }
+.ttrek-api-try:focus-visible, .ttrek-api-spec:focus-visible, .ttrek-api-keys:focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: 3px;
+}

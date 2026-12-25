@@ -1,0 +1,12 @@
+{% if operations %}
+<link rel="stylesheet" href="{{ stylesheet }}">
+<div class="ttrek-api ttrek-api-requests">
+  {% for operation in operations %}
+  <a class="ttrek-api-try" data-method="{{ operation.method }}" href="{{ operation.href }}" target="_blank" rel="noopener noreferrer" aria-label="Try {{ operation.method }} {{ operation.path }} in a new tab">
+    <span class="ttrek-api-method">{{ operation.method }}</span>
+    <code class="ttrek-api-path">{{ operation.path }}</code>
+    <span class="ttrek-api-action">Try <span aria-hidden="true">↗</span></span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}

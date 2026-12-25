@@ -1,0 +1,115 @@
+package require tcltest
+namespace import ::tcltest::test
+package require ttrek-web-widgets
+set root [file dirname [file dirname [file normalize [info script]]]]
+::ttrek::web::core::register ttrek-web-api-provider $root
+namespace eval ::ttrek::web::api_provider {}
+source [file join $root library widgets.tcl]
+set public [dict create method POST path /public target /public?q=example keyed 0 counter 0 \
+    operation {summary {S {Ordered list}} description {S {<script>unsafe</script>}}} \
+    example {{"text":"O'Brien</textarea><script>unsafe</script>"}}]
+set secured [dict replace $public keyed 1 counter 1 path /reports target /reports]
+set anon [dict create prefix /docs origin https://service.test routes [dict create public $public] live true]
+set mixed $anon
+dict set mixed routes reports $secured
+
+proc widget {config name {properties {}}} {
+    set registry [::ttrek::web::widgets::Registry new]
+    try {
+        $registry register ttrek-web-api-provider $config
+        set plan [$registry collect [list api_provider/$name $properties rendered]]
+        set fields [$registry fragments $plan {} {}]
+        return [string trim [lindex [dict get [lindex [dict get $fields widget_fragments] 1] rendered] 1]]
+    } finally {$registry destroy}
+}
+
+proc tool {config path {method GET}} {
+    set router [::tpathexp::router]
+    try {
+        ::ttrek::web::api_provider::register_tools $router $config
+        $router dispatch [dict create path /docs/$path method $method] {}
+    } finally {$router destroy}
+}
+
+test operations-1 {selection and shell escaping, no untrusted HTML or credentials on anonymous endpoints} -body {
+    set page [widget $mixed operations {operation public}]
+    list [string match {*Ordered list*} $page] [string match {*https://service.test/public?q=example*} $page] \
+        [expr {[string first {&#39;\&#39;&#39;Brien} $page] >= 0}] [regexp {<script>|/reports|Authorization|API_KEY} $page] \
+        [string match {*Authorization*TTREK_API_KEY*} [widget $mixed operations {operation reports}]] \
+        [widget $mixed operations {operation unknown}]
+} -result {1 1 1 0 1 {}}
+
+test operations-2 {only registered operations get new-tab links, with no user-controlled href} -body {
+    set link [widget $mixed try_request {operation reports}]
+    list [string match {*href="/docs/try/reports"*noopener noreferrer*} $link] \
+        [regexp {password|/public} $link] [widget $mixed try_request {operation https://example.test/}] \
+        [catch {widget $mixed try_request {url /bad}}]
+} -result {1 0 {} 1}
+
+test operations-get {GET examples omit credentials and bodies and can share a path with a POST} -body {
+    set config $mixed
+    dict set config routes lookup [dict create method GET path /reports target /reports?q=a%26b \
+        keyed 0 counter 0 example {} operation {summary {S Search}} fields {}]
+    set page [widget $config operations {operation lookup}]
+    set link [widget $config try_request {operation lookup}]
+    set spec [::tjson::json_to_simple [dict get [tool $config openapi.json] body]]
+    list [string match {*--request GET *https://service.test/reports?q=a%26b*} $page] \
+        [regexp {Authorization|JSON request|--data-raw|Content-Type|password} $page] \
+        [string match {*href="/docs/try/lookup"*Try GET /reports*} $link] \
+        [dict get $spec paths /reports get operationId] [dict exists $spec paths /reports get security] \
+        [dict get $spec paths /reports post operationId] [dict exists $spec paths /reports post security]
+} -result {1 0 1 lookup 0 reports 1}
+
+test widget-theme {independent widgets load scoped styles under the configured prefix} -body {
+    set config [dict replace $mixed ownerURL https://editor.test/projects/p]
+    set checks {}
+    foreach name {operations try_request keys} class {operations requests keys} {
+        set page [widget $config $name]
+        lappend checks [string match "*href=\"/docs/widgets.css\"*ttrek-api-$class*" $page]
+    }
+    set style [tool $config widgets.css]
+    list $checks [dict get $style statusCode] [string match {*--ttrek-api-accent*} [dict get $style body]] \
+        [dict get [tool $config widgets.css HEAD] body] [dict get [tool $config widgets.css POST] statusCode]
+} -result {{1 1 1} 200 1 {} 405}
+
+test keys-widget-1 {require a keyed operation and a trusted owner link, no props to enable either} -body {
+    set url https://editor.test/projects/p#console-api
+    list [widget $mixed keys] [widget [dict replace $anon ownerURL $url] keys] \
+        [string match "*$url*" [widget [dict replace $mixed ownerURL $url] keys]] \
+        [catch {widget $mixed keys [list ownerURL $url]}]
+} -result {{} {} 1 1}
+
+test openapi-1 {security appears only for operations requiring keys} -body {
+    set simple [dict get [tool $anon openapi.json] body]
+    set spec [::tjson::json_to_simple [dict get [tool $mixed openapi.json] body]]
+    list [regexp {security|bearerAuth|401} $simple] [dict keys [dict get $spec paths]] \
+        [dict exists $spec paths /public post security] [dict get $spec paths /reports post security] \
+        [dict get $spec components securitySchemes bearerAuth scheme] [dict get $spec paths /reports post operationId]
+} -result {0 {/public /reports} 0 {{bearerAuth {}}} bearer reports}
+
+test tester-1 {HTML escapes samples and includes masked input and confirmation only where needed} -body {
+    set publicBody [dict get [tool $mixed try/public] body]
+    set privateBody [dict get [tool $mixed try/reports] body]
+    set previewBody [dict get [tool [dict replace $mixed live false] try/reports] body]
+    list [regexp {password|id="confirm"|<script>unsafe} $publicBody] \
+        [string match {*data-target="/public?q=example"*} $publicBody] \
+        [string match {*type="password"*id="confirm"*} $privateBody] \
+        [string match {*Dry run*} $previewBody] [string match {*id="confirm"*} $previewBody]
+} -result {0 1 1 1 0}
+
+test tester-2 {exact registration, GET and HEAD only, no tester for unregistered POSTs} -body {
+    set response [tool $mixed try/reports]
+    list [dict get $response apiTester] [dict get $response headers cache-control] \
+        [dict get [tool $mixed try/missing] statusCode] [dict get [tool $mixed try/reports HEAD] body] \
+        [dict get [tool $mixed try/reports POST] statusCode] [dict get [tool $anon try/reports] statusCode] \
+        [dict get [tool [dict replace $mixed routes {}] openapi.json] statusCode]
+} -result {true no-store 404 {} 405 404 404}
+
+::tcltest::testConstraint node [expr {[auto_execok node] ne {}}]
+test tester-3 {run the real tester script against isolated DOM and fetch fixtures} -constraints node -body {
+    exec node [file join $root tests tester.js]
+} -result ok
+
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+if {$failed} {exit 1}

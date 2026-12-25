@@ -1,0 +1,9 @@
+{
+  "format": "ttrek-package-migration/1",
+  "package": "ttrek-web-api-provider",
+  "from": "0.1.0",
+  "to": "0.1.1",
+  "summary": "API guides and testers have updated styling. App authors can choose which public GET requests to include alongside POST requests.",
+  "access": "",
+  "operations": []
+}

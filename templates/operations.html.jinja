@@ -1,0 +1,30 @@
+{% if operations %}
+<link rel="stylesheet" href="{{ stylesheet }}">
+<section class="ttrek-api ttrek-api-operations" aria-label="Public API operations">
+  <a class="ttrek-api-spec" href="{{ specification }}">OpenAPI specification <span aria-hidden="true">↗</span></a>
+  {% for operation in operations %}
+  <article class="ttrek-api-operation" data-method="{{ operation.method }}" data-operation="{{ operation.id }}">
+    <div class="ttrek-api-endpoint">
+      <span class="ttrek-api-method">{{ operation.method }}</span>
+      <code class="ttrek-api-path">{{ operation.path }}</code>
+    </div>
+    <h3 class="ttrek-api-summary">{{ operation.summary }}</h3>
+    {% if operation.description %}<p class="ttrek-api-description">{{ operation.description }}</p>{% endif %}
+    {% if operation.counter %}<p class="ttrek-api-notice">Successful Live requests can update counters.</p>{% endif %}
+    {% if operation.fields %}
+    <ul class="ttrek-api-parameters">
+      {% for field in operation.fields %}
+      <li><code>{{ field.name }}</code> <span>{{ field.location }} · {{ field.kind }}{% if field.required %} · required{% endif %}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if operation.example %}
+    <h4 class="ttrek-api-label">JSON request</h4>
+    <pre class="ttrek-api-code"><code>{{ operation.example }}</code></pre>
+    {% endif %}
+    <h4 class="ttrek-api-label">curl example</h4>
+    <pre class="ttrek-api-code"><code>{{ operation.curl }}</code></pre>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}

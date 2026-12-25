@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Try {{ method }} {{ path }}</title>
+  <link rel="stylesheet" href="{{ stylesheet }}" integrity="{{ style_hash }}">
+  <script defer src="{{ script }}" integrity="{{ script_hash }}"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>API request tester</strong>
+      <span>{% if live %}Live{% else %}Preview{% if counter %} · Dry run{% endif %}{% endif %}</span>
+    </header>
+    <section>
+      <h1>{{ summary }}</h1>
+      <div class="endpoint"><span data-method="{{ method }}">{{ method }}</span><code>{{ target }}</code></div>
+      {% if not live and counter %}<p>Preview sends a real request and discards all counter changes.</p>{% endif %}
+      <form id="request" data-method="{{ method }}" data-target="{{ target }}" data-environment="{% if live %}live{% else %}preview{% endif %}" autocomplete="off">
+        {% if method == "GET" %}
+        {% for field in fields %}
+        <label class="field">
+          <span>{{ field.name }} <small>{{ field.location }} · {{ field.kind }}{% if field.required %} · required{% endif %}</small></span>
+          {% if field.description %}<small>{{ field.description }}</small>{% endif %}
+          {% if field.choices %}
+          <select data-location="{{ field.location }}" data-name="{{ field.name }}" data-kind="{{ field.kind }}"{% if field.required %} required{% endif %}>
+            {% if not field.required %}<option value="">Use default</option>{% endif %}
+            {% for choice in field.choices %}
+            <option value="{{ choice }}"{% if choice == field.value %} selected{% endif %}>{{ choice }}</option>
+            {% endfor %}
+          </select>
+          {% else %}
+          <input type="text" data-location="{{ field.location }}" data-name="{{ field.name }}" data-kind="{{ field.kind }}" value="{{ field.value }}" spellcheck="false" autocapitalize="off"{% if field.required %} required{% endif %}>
+          {% endif %}
+          {% if field.kind == "array" %}<small>Enter a JSON array to send repeated query values.</small>{% endif %}
+        </label>
+        {% endfor %}
+        {% else %}
+        <label class="field">JSON request body
+          <textarea id="body" rows="8" spellcheck="false" autocapitalize="off" required>{{ example }}</textarea>
+        </label>
+        {% if keyed %}
+        <label class="field">API key
+          <input id="credential" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" required disabled>
+          <small>Use a key scoped to this operation and environment. The tester clears it after each request.</small>
+        </label>
+        {% endif %}
+        {% if live and counter %}
+        <label class="confirmation"><input type="checkbox" id="confirm" required> I understand that this request can update Live counters.</label>
+        {% endif %}
+        {% endif %}
+        <button id="submit" type="submit" disabled>{% if live %}Send request{% else %}Run in Preview{% endif %}</button>
+      </form>
+    </section>
+    <section>
+      <h2>Response</h2>
+      <p id="status" role="status">Open this tester in its own tab with JavaScript enabled.</p>
+      <pre id="result"></pre>
+    </section>
+  </main>
+</body>
+</html>

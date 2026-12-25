@@ -1,0 +1,22 @@
+{
+  "name": "ttrek-web-api-provider",
+  "version": "0.1.1",
+  "license": "BSD-3-Clause",
+  "description": "Hosted GET and JSON POST operations, scoped API keys and bounded counters.",
+  "languages": ["TCL"],
+  "dependencies": {
+    "ttrek-web-core": "^0.3.3",
+    "ttrek-web-widgets": "^0.2.1",
+    "tpersist": "^0.1.18",
+    "tjson": "^1.0.30",
+    "thashlib": "^0.1.2",
+    "tink-tcl": "^20240704.0.3",
+    "twebserver": "^1.47.62"
+  },
+  "build": {
+    "default": [
+      {"cmd": "cd", "dirname": "$SOURCE_DIR"},
+      {"cmd": "make_install", "options": [{"name": "PREFIX", "value": "$INSTALL_DIR"}]}
+    ]
+  }
+}

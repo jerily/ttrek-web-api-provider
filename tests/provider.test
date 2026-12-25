@@ -1,0 +1,144 @@
+package require tcltest
+namespace import ::tcltest::test
+set root [file dirname [file dirname [file normalize [info script]]]]
+set auto_path [linsert $auto_path 0 $root]
+package require -exact ttrek-web-api-provider 0.1.1
+
+set routes {
+    {method POST path /items id metadata access {} operation_file api/metadata.json}
+    {method POST path /plan id plan access {} operation_file api/plan.json}
+    {method POST path /reports id reports access {} operation_file api/report.json}
+}
+set settings {routes {metadata, plan} keyed_routes reports reads catalog counters plan:counts}
+set definitions {
+    tables {
+        catalog {}
+        counts {
+            columns {
+                id {type integer auto_increment 1 primary_key 1}
+                kind {type varchar length 5 not_null 1}
+                seq {type integer not_null 1}
+                hits {type bigint not_null 1 default {node value value 0 type bigint}}
+            }
+            unique {{kind seq}}
+        }
+    }
+    memberWriteProtectedTables catalog
+}
+
+proc bindings {settings {defs {}}} {
+    if {$defs eq {}} {set defs $::definitions}
+    ::ttrek::web::api_provider::compile $settings $::routes $defs {catalog counts}
+}
+
+test api-gets-1 {GET visibility grants neither counter nor POST authority} -body {
+    set both [concat $routes {
+        {method GET path /plan id plan access {} summary Plan}
+        {method GET path /items/:name id item access {} summary Item}
+        {method GET path /account id account access {signedIn 1} summary Account}
+    }]
+    set failures {}
+    foreach ids {missing account metadata item,item plan} {
+        lappend failures [catch {::ttrek::web::api_provider::compile_gets [dict create get_routes $ids] $both [bindings $settings]}]
+    }
+    list [::ttrek::web::api_provider::compile_gets {get_routes item} $both [bindings $settings]] \
+        [::ttrek::web::api_provider::compile_gets {} $both {}] \
+        [catch {bindings {get_routes item counters item:counts}}] $failures
+} -result {{item {id item summary Item}} {} 1 {1 1 1 1 1}}
+
+test api-1 {native package registers no public POST by mounting alone} -body {
+    set spec [::ttrek::web::core::manifest ttrek-web-api-provider]
+    list [dict get $spec mount native] [dict get $spec routes] [bindings {}] \
+        [::ttrek::web::api_provider::mount {} {prefix /developer options {-config {routes metadata}}}]
+} -result {1 {} {} {service {}}}
+
+test api-2 {independent reads, authentication and counter grants} -body {
+    set policies [bindings $settings]
+    set grant [dict get $policies plan counter]
+    list [dict get $policies metadata] [dict get $policies reports] \
+        [dict get $grant keys] [dict get $grant column] [dict get $grant types]
+} -result {{id metadata keyed 0 reads catalog counter {}} {id reports keyed 1 reads catalog counter {}} {kind seq} hits {kind text seq integer hits bigint}}
+
+test api-3 {strict setting lists and project-only tables} -body {
+    foreach change {
+        {routes unknown} {routes plan,plan} {routes plan,} {keyed_routes plan}
+        {reads internal} {reads catalog,catalog} {counters counts} {counters plan:private}
+        {counters metadata:counts,metadata:counts} {counters metadata:counts,metadata:catalog}
+        {counters missing:counts} {counters plan:counts:other}
+    } {
+        if {![catch {bindings [dict merge $settings $change]}]} {error "Accepted $change"}
+    }
+} -result {}
+
+test api-4 {reject private, nullable, ambiguous and non-counter targets} -body {
+    foreach {path value} {
+        memberWriteProtectedTables counts
+        {tables counts unique} {}
+        {tables counts unique} {{kind seq} seq}
+        {tables counts columns kind not_null} 0
+        {tables counts columns seq unique} 1
+        {tables counts columns extra} {type text}
+        {tables counts columns hits default} {node null}
+        {tables counts columns hits default value} 10
+        {tables counts columns hits not_null} 0
+        {tables counts columns hits type} real
+        {tables counts columns id auto_increment} 0
+        {indexes extra} {table {name counts} columns kind unique 1}
+    } {
+        set changed $definitions
+        dict set changed {*}$path $value
+        if {![catch {bindings $settings $changed}]} {error "Accepted $path"}
+    }
+} -result {}
+
+test api-5 {infer both inline unique columns and named unique indexes} -body {
+    set one $definitions
+    dict unset one tables counts unique
+    dict unset one tables counts columns kind
+    set index $one
+    dict set one tables counts columns seq unique 1
+    dict set index indexes by_seq {table {name counts} unique 1 columns seq}
+    expr {[dict get [bindings $settings $one] plan counter] eq [dict get [bindings $settings $index] plan counter]}
+} -result 1
+
+test queue-1 {deduplicate in declared order, reject extra fields and never echo values} -setup {
+    set q [::ttrek::web::api_provider::Queue new [dict get [bindings $settings] plan counter]]
+} -body {
+    $q invoke increment {kind test seq 2}
+    $q invoke increment {seq -0 kind test}
+    $q invoke increment {kind test seq 0}
+    foreach args {
+        {increment {kind secret seq 1}} {increment {seq 1 kind ok other 2}} {increment {seq 1}}
+        {increment {seq 1 seq 1}} {increment {kind test seq bad}} {increment {kind test seq 2147483648}}
+        {increment {kind test seq 1} -initial {}} {increment table {seq 1 kind ok}} {destroy} {entries}
+    } {
+        if {![catch {$q invoke {*}$args} msg] || [string match *secret* $msg]} {error "Accepted or leaked input"}
+    }
+    list [$q entries] [$q denied]
+} -cleanup {$q destroy} -result {{{kind test seq 0} {kind test seq 2}} 10}
+
+test queue-2 {cap distinct keys, including on repeat attempts} -setup {
+    set q [::ttrek::web::api_provider::Queue new [dict get [bindings $settings] plan counter]]
+} -body {
+    for {set i 0} {$i < 64} {incr i} {$q invoke increment [list kind tiny seq $i]}
+    set ack [$q invoke increment {seq 1 kind tiny}]
+    catch {$q invoke increment {seq 64 kind tiny}} msg opts
+    list $ack [llength [$q entries]] [$q denied] [dict get $opts -errorcode]
+} -cleanup {$q destroy} -result {1 64 1 {TTREK DATA 429}}
+
+test queue-3 {canonical integer, boolean and calendar fields share one portable key} -setup {
+    set grant {table events keys {n day stamp enabled item} types {n bigint day date stamp timestamp enabled boolean item text} lengths {item 24}}
+    set q [::ttrek::web::api_provider::Queue new $grant]
+    set key {n 9223372036854775807 day 2024-02-29 stamp {2024-02-29 12:15:05} enabled yes item Hello}
+} -body {
+    $q invoke increment $key
+    $q invoke increment [dict replace $key enabled 1]
+    foreach {field value} {n 9223372036854775808 day 2023-02-29 stamp 2024-02-30 enabled garbage} {
+        if {![catch {$q invoke increment [dict replace $key $field $value]}]} {error "Accepted invalid $field"}
+    }
+    list [llength [$q entries]] [dict get [lindex [$q entries] 0] enabled] [$q denied]
+} -cleanup {$q destroy} -result {1 1 4}
+
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+if {$failed} {exit 1}

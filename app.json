@@ -1,0 +1,46 @@
+{
+  "format": "ttrek-web-app/1",
+  "package": "ttrek-web-api-provider",
+  "summary": "Document and try public GETs and JSON POSTs. POSTs support scoped keys and optional counters.",
+  "safeInterp": {
+    "command": "api_provider",
+    "target": "::ttrek::web::api_provider::safe_interp_api_provider",
+    "binding": "mount"
+  },
+  "mount": {
+    "native": true,
+    "command": "::ttrek::web::api_provider::mount",
+    "prefix": {"option": "-prefix", "default": "/developer", "allowRoot": false},
+    "docs": "README.md",
+    "requires": []
+  },
+  "inputs": {
+    "settings.get_routes": {"type": "string", "default": "", "summary": "Comma-separated public GET route IDs for documentation and testing only."},
+    "settings.routes": {"type": "string", "default": "", "summary": "Comma-separated public JSON POST route IDs for anonymous clients."},
+    "settings.keyed_routes": {"type": "string", "default": "", "summary": "Comma-separated JSON POST route IDs requiring a scoped API key."},
+    "settings.counters": {"type": "string", "default": "", "summary": "Comma-separated route-id:table grants, one counter table per registered POST."},
+    "settings.reads": {"type": "string", "default": "", "summary": "Comma-separated public project tables readable by registered POST handlers."}
+  },
+  "router": {"engine": "tpathexp", "strict": true},
+  "routerMiddleware": [],
+  "routes": [],
+  "widgets": {
+    "namespace": "api_provider",
+    "elements": {
+      "operations": {
+        "template": "operations.html.jinja",
+        "prepare": ["::ttrek::web::api_provider::operations", {"bind": "config"}],
+        "properties": {"operation": {"type": "string", "default": ""}}
+      },
+      "try_request": {
+        "template": "try-request.html.jinja",
+        "prepare": ["::ttrek::web::api_provider::try_request", {"bind": "config"}],
+        "properties": {"operation": {"type": "string", "default": ""}}
+      },
+      "keys": {
+        "template": "keys.html.jinja",
+        "prepare": ["::ttrek::web::api_provider::keys_widget", {"bind": "config"}]
+      }
+    }
+  }
+}
